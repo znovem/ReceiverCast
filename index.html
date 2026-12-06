@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PocketCam Penerima</title>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js" crossorigin="anonymous"></script>
+<style>
+:root{color-scheme:dark;--bg:#07080f;--card:#12142a;--tx:#eef0ff;--mu:#9296b5;--ln:#262a45;--ac:#6d5efc;--ac2:#00c2ff;--ok:#12b76a;--bad:#f04438}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 -apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;flex-wrap:wrap}
+.logo{font-weight:800;font-size:18px;display:flex;gap:8px;align-items:center}
+.logo i{width:22px;height:22px;border-radius:7px;background:linear-gradient(135deg,var(--ac),var(--ac2));position:relative}
+.logo i:after{content:"";position:absolute;inset:6px;border-radius:50%;background:#fff}
+.code{font:800 15px ui-monospace,Consolas,monospace;letter-spacing:4px;padding:4px 10px;border:1px solid var(--ln);border-radius:10px;background:var(--card)}
+.pill{font-size:12px;padding:5px 11px;border-radius:99px;background:var(--card);border:1px solid var(--ln);color:var(--mu);display:flex;gap:6px;align-items:center}
+.pill b{width:8px;height:8px;border-radius:50%;background:var(--mu);flex:none}
+.pill.on b{background:var(--ok);box-shadow:0 0 0 4px #12b76a33}.pill.err b{background:var(--bad)}
+.stage{position:relative;flex:1;min-height:0;background:#000;margin:0 14px;border-radius:16px;overflow:hidden;border:1px solid var(--ln)}
+.stage video{width:100%;height:100%;object-fit:contain;display:block}
+.hud{position:absolute;left:10px;top:10px;font:600 11.5px ui-monospace,Consolas,monospace;background:#000a;padding:4px 9px;border-radius:8px}
+.empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--mu);text-align:center;padding:20px;gap:6px}
+.empty .n{font:800 56px ui-monospace,Consolas,monospace;letter-spacing:14px;color:var(--tx);padding-left:14px}
+.tools{display:flex;gap:8px;flex-wrap:wrap;padding:10px 14px;align-items:center}
+button{border:1px solid var(--ln);background:var(--card);color:var(--tx);border-radius:10px;padding:8px 12px;font:600 13px inherit;font-family:inherit;cursor:pointer}
+button:hover{border-color:var(--ac)}
+.vc{margin-left:auto;font-size:12.5px;color:var(--mu)}
+.hide{display:none!important}
+body.clean .bar,body.clean .tools{display:none}body.clean .stage{margin:0;border:0;border-radius:0}
+</style>
+</head>
+<body>
+<div class="bar"><div class="logo"><i></i>PocketCam</div><div class="code" id="code">1234</div><div class="pill" id="st"><b></b><span>Memulai…</span></div></div>
+<div class="stage" id="stage">
+ <video id="rv" playsinline autoplay muted></video>
+ <div class="hud hide" id="hud"></div>
+ <div class="empty" id="empty"><div class="n">1234</div><div>Di HP, buka halaman kamera, ketik kode ini lalu Sambungkan.</div></div>
+</div>
+<div class="tools">
+ <button id="mir">Cermin</button><button id="fs">Layar penuh</button><button id="pip">Jendela mengambang</button><button id="cln">Mode bersih (Esc keluar)</button>
+ <span class="vc" id="vcs">Kamera virtual: menunggu program PC…</span>
+</div>
+
+<script>
+"use strict";
+addEventListener("error",e=>{try{status("Error skrip: "+(e.message||"tidak diketahui")+(e.filename?" ("+e.filename.split("/").pop()+":"+e.lineno+")":""),"err")}catch(_){}});
+addEventListener("unhandledrejection",e=>{try{status("Error: "+((e.reason&&e.reason.message)||e.reason),"err")}catch(_){}});
+const $=id=>document.getElementById(id);
+const CODE="1234",ID="pocketcam-"+CODE;   /* harus sama dengan awalan di halaman kamera */
+let peer=null,call=null,rxPrev=0,rxT=0;
+function status(t,c){const e=$("st");e.className="pill "+(c||"");e.querySelector("span").textContent=t}
+function watch(pc){pc.oniceconnectionstatechange=()=>{const s=pc.iceConnectionState;
+  if(s==="connected"||s==="completed")status("Terhubung","on");
+  else if(s==="checking")status("Menyambung…");
+  else if(s==="failed"||s==="disconnected"||s==="closed")status("HP terputus · menunggu lagi","err")}}
+
+function start(){
+  if(typeof Peer==="undefined"){status("Pustaka PeerJS gagal dimuat","err");return}
+  if(peer){try{peer.destroy()}catch(e){}}
+  peer=new Peer(ID);
+  peer.on("open",()=>status("Siap · menunggu HP (kode "+CODE+")"));
+  peer.on("disconnected",()=>{try{peer.reconnect()}catch(e){}});
+  peer.on("error",e=>{
+    if(e.type==="unavailable-id"){status("Kode "+CODE+" masih terpakai, mencoba lagi…","err");setTimeout(start,4000)}
+    else if(["network","server-error","socket-error","socket-closed"].includes(e.type)){status("Server tidak terjangkau, mencoba lagi…","err");setTimeout(start,5000)}
+    else status("Error: "+e.type,"err")});
+  peer.on("call",c=>{
+    if(call){try{call.close()}catch(e){}}
+    call=c;c.answer();watch(c.peerConnection);
+    c.on("stream",s=>{$("rv").srcObject=s;$("empty").classList.add("hide");$("hud").classList.remove("hide")});
+    c.on("close",()=>{status("HP terputus · menunggu lagi","err");$("empty").classList.remove("hide");$("hud").classList.add("hide")});
+  });
+}
+start();
+
+setInterval(async()=>{
+  if(!call||!call.peerConnection)return;
+  try{const r=await call.peerConnection.getStats();
+  r.forEach(x=>{if(x.type==="inbound-rtp"&&x.kind==="video"){
+    const mb=rxT?((x.bytesReceived-rxPrev)*8/(x.timestamp-rxT)/1000):0;rxPrev=x.bytesReceived;rxT=x.timestamp;
+    $("hud").textContent=`${x.frameWidth||0}×${x.frameHeight||0} @ ${Math.round(x.framesPerSecond||0)}fps · ${mb.toFixed(1)} Mbps`}})}catch(e){}
+},1000);
+
+/* ---------- Kamera virtual (program PC lokal, port 8765) ---------- */
+let vws=null,vbusy=false;
+const rv=$("rv"),vcc=document.createElement("canvas"),vcx=vcc.getContext("2d");
+function vcConnect(){
+  if(vws&&vws.readyState<=1)return;
+  try{vws=new WebSocket("ws://127.0.0.1:8765")}catch(e){return}
+  vws.onopen=()=>{$("vcs").textContent="Kamera virtual: tersambung";vcLoop()};
+  vws.onclose=()=>{$("vcs").textContent="Kamera virtual: menunggu program PC (start.bat)…"};
+  vws.onerror=()=>{};
+}
+function vcLoop(){
+  if(!vws||vws.readyState!==1)return;
+  if(!rv.videoWidth||rv.paused){setTimeout(vcLoop,200);return}
+  if(!vbusy&&vws.bufferedAmount<3e6){
+    vbusy=true;vcc.width=rv.videoWidth;vcc.height=rv.videoHeight;vcx.drawImage(rv,0,0);
+    vcc.toBlob(b=>{if(b&&vws&&vws.readyState===1)vws.send(b);vbusy=false},"image/jpeg",0.88);
+  }
+  rv.requestVideoFrameCallback?rv.requestVideoFrameCallback(vcLoop):setTimeout(vcLoop,33);
+}
+vcConnect();setInterval(vcConnect,3000);
+
+/* ---------- Kontrol ---------- */
+let mir=false;$("mir").onclick=()=>{mir=!mir;rv.style.transform=mir?"scaleX(-1)":""};
+$("fs").onclick=()=>($("stage").requestFullscreen||$("stage").webkitRequestFullscreen).call($("stage"));
+$("pip").onclick=async()=>{try{await rv.requestPictureInPicture()}catch(e){status("PiP tidak didukung","err")}};
+$("cln").onclick=()=>document.body.classList.add("clean");
+addEventListener("keydown",e=>{if(e.key==="Escape")document.body.classList.remove("clean")});
+rv.ondblclick=()=>$("fs").click();
+</script>
+</body>
+</html>
